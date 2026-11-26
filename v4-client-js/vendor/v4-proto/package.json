@@ -1,0 +1,6 @@
+{
+  "name": "@dydxprotocol/v4-proto",
+  "version": "9.5.0-naxa",
+  "private": true,
+  "description": "TypeScript types generated from the NAXA v4-chain proto tree for v4-client-js."
+}

@@ -10,6 +10,12 @@ import {
   Order_ConditionType,
   Order_TimeInForce,
 } from '@dydxprotocol/v4-proto/src/codegen/dydxprotocol/clob/order';
+import {
+  MsgDepositToSubaccount,
+  MsgWithdrawFromSubaccount,
+} from '@dydxprotocol/v4-proto/src/codegen/dydxprotocol/sending/transfer';
+import { AccountType } from '@dydxprotocol/v4-proto/src/codegen/dydxprotocol/subaccounts/subaccount';
+import { MsgCreateSubaccount } from '@dydxprotocol/v4-proto/src/codegen/dydxprotocol/subaccounts/tx';
 import { parseUnits } from 'ethers';
 import Long from 'long';
 import protobuf from 'protobufjs';
@@ -43,6 +49,14 @@ import {
 import { IndexerClient } from './indexer-client';
 import { UserError } from './lib/errors';
 import { generateRegistry } from './lib/registry';
+import { businessUint, BusinessError } from './modules/business';
+import type {
+  ICancelBtcWithdrawal,
+  ICancelSpotOrder,
+  IPlaceSpotOrder,
+  IRequestBtcDepositAddress,
+  IRequestBtcWithdrawal,
+} from './modules/composer';
 import LocalWallet from './modules/local-wallet';
 import { SubaccountInfo } from './subaccount';
 import { BroadcastMode, IBuilderCodeParameters, ITwapParameters, OrderBatch } from './types';
@@ -1423,6 +1437,176 @@ export class CompositeClient {
 
   async getAuthenticators(address: string): Promise<GetAuthenticatorsResponse> {
     return this.validatorClient.get.getAuthenticators(address);
+  }
+
+  async createBusinessAccount(
+    signer: SubaccountInfo,
+    type: 'SPOT',
+  ): ReturnType<ValidatorClient['post']['send']> {
+    if (signer.signingWallet?.address !== signer.address) throw new BusinessError('WRONG_SIGNER');
+    if (type !== 'SPOT') throw new BusinessError('INVALID_ARGUMENT');
+    await this.validatorClient.business.getBusinessAccounts(signer.address);
+    const value = MsgCreateSubaccount.fromPartial({
+      owner: signer.address,
+      accountType: AccountType.ACCOUNT_TYPE_SPOT,
+    });
+    return this.validatorClient.post.send(
+      signer,
+      () => Promise.resolve([{ typeUrl: '/dydxprotocol.subaccounts.MsgCreateSubaccount', value }]),
+      false,
+    );
+  }
+
+  async depositAssetToSpot(
+    signer: SubaccountInfo,
+    input: { assetId: string; quantums: string },
+  ): ReturnType<ValidatorClient['post']['send']> {
+    return this.sendBusinessAsset(signer, input, 'BANK', 'SPOT');
+  }
+
+  async withdrawAssetFromSpot(
+    signer: SubaccountInfo,
+    input: { assetId: string; quantums: string },
+  ): ReturnType<ValidatorClient['post']['send']> {
+    return this.sendBusinessAsset(signer, input, 'SPOT', 'BANK');
+  }
+
+  async depositAssetToPerpetual(
+    signer: SubaccountInfo,
+    input: { assetId: string; quantums: string; subaccountNumber: number },
+  ): ReturnType<ValidatorClient['post']['send']> {
+    return this.sendBankToSubaccountNumber(signer, input, 'deposit');
+  }
+
+  async withdrawAssetFromPerpetual(
+    signer: SubaccountInfo,
+    input: { assetId: string; quantums: string; subaccountNumber: number },
+  ): ReturnType<ValidatorClient['post']['send']> {
+    return this.sendBankToSubaccountNumber(signer, input, 'withdraw');
+  }
+
+  private async sendBankToSubaccountNumber(
+    signer: SubaccountInfo,
+    input: { assetId: string; quantums: string; subaccountNumber: number },
+    direction: 'deposit' | 'withdraw',
+  ): ReturnType<ValidatorClient['post']['send']> {
+    if (signer.signingWallet?.address !== signer.address) throw new BusinessError('WRONG_SIGNER');
+    const assetId = Number(businessUint(input.assetId, 32));
+    const amount = Long.fromString(businessUint(input.quantums, 64, true), true);
+    if (!Number.isInteger(input.subaccountNumber) || input.subaccountNumber < 0) {
+      throw new BusinessError('INVALID_ARGUMENT');
+    }
+    const business = this.validatorClient.business;
+    const accounts = await business.getBusinessAccounts(signer.address);
+    await business.getAssetConfig(input.assetId, { height: accounts.height });
+    const subaccountId = { owner: signer.address, number: input.subaccountNumber };
+    if (direction === 'deposit') {
+      const value = MsgDepositToSubaccount.fromPartial({
+        sender: signer.address,
+        recipient: subaccountId,
+        assetId,
+        quantums: amount,
+      });
+      return this.validatorClient.post.send(
+        signer,
+        () =>
+          Promise.resolve([{ typeUrl: '/dydxprotocol.sending.MsgDepositToSubaccount', value }]),
+        false,
+      );
+    }
+    const value = MsgWithdrawFromSubaccount.fromPartial({
+      sender: subaccountId,
+      recipient: signer.address,
+      assetId,
+      quantums: amount,
+    });
+    return this.validatorClient.post.send(
+      signer,
+      () =>
+        Promise.resolve([{ typeUrl: '/dydxprotocol.sending.MsgWithdrawFromSubaccount', value }]),
+      false,
+    );
+  }
+
+  private async sendBusinessAsset(
+    signer: SubaccountInfo,
+    input: { assetId: string; quantums: string },
+    from: 'BANK' | 'SPOT',
+    to: 'BANK' | 'SPOT',
+  ): ReturnType<ValidatorClient['post']['send']> {
+    if (signer.signingWallet?.address !== signer.address) throw new BusinessError('WRONG_SIGNER');
+    const assetId = Number(businessUint(input.assetId, 32));
+    const amount = Long.fromString(businessUint(input.quantums, 64, true), true);
+    const business = this.validatorClient.business;
+    const accounts = await business.getBusinessAccounts(signer.address);
+    await business.getAssetConfig(input.assetId, { height: accounts.height });
+    const spotId = (): { owner: string; number: number } => {
+      const entry = accounts.data.spot;
+      if (!entry.found || !entry.id || entry.id.owner !== signer.address)
+        throw new BusinessError('ACCOUNT_TYPE_MISMATCH');
+      return { owner: entry.id.owner, number: Number(businessUint(entry.id.number, 32)) };
+    };
+    let typeUrl: string;
+    let value: MsgDepositToSubaccount | MsgWithdrawFromSubaccount;
+    if (from === 'BANK' && to === 'SPOT') {
+      typeUrl = '/dydxprotocol.sending.MsgDepositToSubaccount';
+      value = MsgDepositToSubaccount.fromPartial({
+        sender: signer.address,
+        recipient: spotId(),
+        assetId,
+        quantums: amount,
+      });
+    } else if (from === 'SPOT' && to === 'BANK') {
+      typeUrl = '/dydxprotocol.sending.MsgWithdrawFromSubaccount';
+      value = MsgWithdrawFromSubaccount.fromPartial({
+        sender: spotId(),
+        recipient: signer.address,
+        assetId,
+        quantums: amount,
+      });
+    } else {
+      throw new BusinessError('UNSUPPORTED_ROUTE');
+    }
+    return this.validatorClient.post.send(
+      signer,
+      () => Promise.resolve([{ typeUrl, value }]),
+      false,
+    );
+  }
+
+  async placeSpotOrder(
+    subaccount: SubaccountInfo,
+    order: IPlaceSpotOrder,
+  ): Promise<BroadcastTxAsyncResponse | BroadcastTxSyncResponse | IndexedTx> {
+    return this.validatorClient.post.placeSpotOrder(subaccount, order);
+  }
+
+  async cancelSpotOrder(
+    subaccount: SubaccountInfo,
+    order: ICancelSpotOrder,
+  ): Promise<BroadcastTxAsyncResponse | BroadcastTxSyncResponse | IndexedTx> {
+    return this.validatorClient.post.cancelSpotOrder(subaccount, order);
+  }
+
+  async requestBtcDepositAddress(
+    subaccount: SubaccountInfo,
+    request: IRequestBtcDepositAddress,
+  ): Promise<BroadcastTxAsyncResponse | BroadcastTxSyncResponse | IndexedTx> {
+    return this.validatorClient.post.requestBtcDepositAddress(subaccount, request);
+  }
+
+  async requestBtcWithdrawal(
+    subaccount: SubaccountInfo,
+    request: IRequestBtcWithdrawal,
+  ): Promise<BroadcastTxAsyncResponse | BroadcastTxSyncResponse | IndexedTx> {
+    return this.validatorClient.post.requestBtcWithdrawal(subaccount, request);
+  }
+
+  async cancelBtcWithdrawal(
+    subaccount: SubaccountInfo,
+    request: ICancelBtcWithdrawal,
+  ): Promise<BroadcastTxAsyncResponse | BroadcastTxSyncResponse | IndexedTx> {
+    return this.validatorClient.post.cancelBtcWithdrawal(subaccount, request);
   }
 
   validateAuthenticator(authenticator: Authenticator): boolean {

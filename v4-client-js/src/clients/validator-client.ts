@@ -9,6 +9,7 @@ import {
   BROADCAST_TIMEOUT_MS,
   SelectedGasDenom,
 } from './constants';
+import { BusinessClient, businessQueryTransport } from './modules/business';
 import { Get } from './modules/get';
 import { Post } from './modules/post';
 import { TendermintClient } from './modules/tendermintClient';
@@ -23,6 +24,11 @@ protobuf.configure();
 export class ValidatorClient {
   public readonly config: ValidatorConfig;
   private _get?: Get;
+  private _business?: BusinessClient;
+  get business(): BusinessClient {
+    return this._business!;
+  }
+
   private _post?: Post;
 
   /**
@@ -91,6 +97,11 @@ export class ValidatorClient {
       setupTxExtension,
     );
     this._get = new Get(tendermintClient, queryClient);
+    this._business = new BusinessClient(
+      businessQueryTransport(tendermint37Client),
+      async () => (await tendermint37Client.status()).nodeInfo.network,
+      this.config.chainId,
+    );
     this._post = new Post(
       this._get!,
       this.config.chainId,

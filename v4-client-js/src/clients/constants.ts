@@ -84,6 +84,12 @@ export const TYPE_URL_MSG_CREATE_CLOB_PAIR = '/dydxprotocol.clob.MsgCreateClobPa
 export const TYPE_URL_MSG_UPDATE_CLOB_PAIR = '/dydxprotocol.clob.MsgUpdateClobPair';
 export const TYPE_URL_MSG_UPDATE_LEVERAGE = '/dydxprotocol.clob.MsgUpdateLeverage';
 
+// x/btcbridge user transactions
+export const TYPE_URL_MSG_REQUEST_DEPOSIT_ADDRESS =
+  '/dydxprotocol.btcbridge.MsgRequestDepositAddress';
+export const TYPE_URL_MSG_REQUEST_WITHDRAWAL = '/dydxprotocol.btcbridge.MsgRequestWithdrawal';
+export const TYPE_URL_MSG_CANCEL_WITHDRAWAL = '/dydxprotocol.btcbridge.MsgCancelWithdrawal';
+
 // x/delaymsg
 export const TYPE_URL_MSG_DELAY_MESSAGE = '/dydxprotocol.delaymsg.MsgDelayMessage';
 

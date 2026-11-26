@@ -1,1 +1,3 @@
 !build/node_modules/@dydxprotocol/v4-proto/**/**.ts
+# Generated archives must not recursively enter the next package.
+*.tgz

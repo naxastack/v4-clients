@@ -6,6 +6,11 @@ import {
 } from '@dydxprotocol/v4-proto/src/codegen/dydxprotocol/accountplus/tx';
 import { MsgRegisterAffiliate } from '@dydxprotocol/v4-proto/src/codegen/dydxprotocol/affiliates/tx';
 import {
+  MsgCancelWithdrawal,
+  MsgRequestDepositAddress,
+  MsgRequestWithdrawal,
+} from '@dydxprotocol/v4-proto/src/codegen/dydxprotocol/btcbridge/btcbridge';
+import {
   MsgPlaceOrder,
   MsgCancelOrder,
   MsgCreateClobPair,
@@ -22,6 +27,7 @@ import {
   MsgDepositToSubaccount,
 } from '@dydxprotocol/v4-proto/src/codegen/dydxprotocol/sending/transfer';
 import { MsgCreateTransfer } from '@dydxprotocol/v4-proto/src/codegen/dydxprotocol/sending/tx';
+import { MsgCreateSubaccount } from '@dydxprotocol/v4-proto/src/codegen/dydxprotocol/subaccounts/tx';
 import {
   MsgDepositToMegavault,
   MsgWithdrawFromMegavault,
@@ -46,6 +52,9 @@ import {
   TYPE_URL_MSG_ADD_AUTHENTICATOR,
   TYPE_URL_MSG_REMOVE_AUTHENTICATOR,
   TYPE_URL_MSG_UPDATE_LEVERAGE,
+  TYPE_URL_MSG_REQUEST_DEPOSIT_ADDRESS,
+  TYPE_URL_MSG_REQUEST_WITHDRAWAL,
+  TYPE_URL_MSG_CANCEL_WITHDRAWAL,
 } from '../constants';
 
 export const registry: ReadonlyArray<[string, GeneratedType]> = [];
@@ -58,6 +67,11 @@ export function generateRegistry(): Registry {
     [TYPE_URL_MSG_CREATE_CLOB_PAIR, MsgCreateClobPair as GeneratedType],
     [TYPE_URL_MSG_UPDATE_CLOB_PAIR, MsgUpdateClobPair as GeneratedType],
     [TYPE_URL_MSG_UPDATE_LEVERAGE, MsgUpdateLeverage as GeneratedType],
+
+    // btcbridge user transactions
+    [TYPE_URL_MSG_REQUEST_DEPOSIT_ADDRESS, MsgRequestDepositAddress as GeneratedType],
+    [TYPE_URL_MSG_REQUEST_WITHDRAWAL, MsgRequestWithdrawal as GeneratedType],
+    [TYPE_URL_MSG_CANCEL_WITHDRAWAL, MsgCancelWithdrawal as GeneratedType],
 
     // delaymsg
     [TYPE_URL_MSG_DELAY_MESSAGE, MsgDelayMessage as GeneratedType],
@@ -77,6 +91,7 @@ export function generateRegistry(): Registry {
 
     // sending
     [TYPE_URL_MSG_CREATE_TRANSFER, MsgCreateTransfer as GeneratedType],
+    ['/dydxprotocol.subaccounts.MsgCreateSubaccount', MsgCreateSubaccount as GeneratedType],
     [TYPE_URL_MSG_WITHDRAW_FROM_SUBACCOUNT, MsgWithdrawFromSubaccount as GeneratedType],
     [TYPE_URL_MSG_DEPOSIT_TO_SUBACCOUNT, MsgDepositToSubaccount as GeneratedType],
 

@@ -1,6 +1,7 @@
 import { IndexerConfig, DEFAULT_API_TIMEOUT } from './constants';
 import AccountClient from './modules/account';
 import MarketsClient from './modules/markets';
+import SpotClient from './modules/spot';
 import UtilityClient from './modules/utility';
 import VaultClient from './modules/vault';
 
@@ -14,6 +15,7 @@ export class IndexerClient {
   readonly _account: AccountClient;
   readonly _utility: UtilityClient;
   readonly _vault: VaultClient;
+  readonly _spot: SpotClient;
 
   constructor(config: IndexerConfig, apiTimeout?: number) {
     this.config = config;
@@ -23,6 +25,7 @@ export class IndexerClient {
     this._account = new AccountClient(config.restEndpoint, apiTimeout, config.proxy);
     this._utility = new UtilityClient(config.restEndpoint, apiTimeout, config.proxy);
     this._vault = new VaultClient(config.restEndpoint, apiTimeout, config.proxy);
+    this._spot = new SpotClient(config.restEndpoint, apiTimeout, config.proxy);
   }
 
   /**
@@ -57,5 +60,14 @@ export class IndexerClient {
    */
   get vault(): VaultClient {
     return this._vault;
+  }
+
+  /**
+   * @description Get the spot module, used for NAXA spot and BTC projection reads.
+   *
+   * @returns The spot module
+   */
+  get spot(): SpotClient {
+    return this._spot;
   }
 }

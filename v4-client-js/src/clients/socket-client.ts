@@ -3,6 +3,13 @@ import WebSocket, { ErrorEvent, MessageEvent } from 'ws';
 
 import { getProxyAgent } from '../lib/utils';
 import { IndexerConfig } from './constants';
+import type { NaxaSpotCandleScope, NaxaSpotMarketScope } from './modules/spot';
+import {
+  naxaScopeId,
+  naxaSpotCandlesId,
+  naxaSpotOrderbookId,
+  naxaSpotTradesId,
+} from './modules/spot';
 
 enum OutgoingMessageTypes {
   SUBSCRIBE = 'subscribe',
@@ -327,5 +334,75 @@ export class SocketClient {
       id: subaccountId,
     };
     this.unsubscribe(channel, params);
+  }
+
+  /**
+   * @description Subscribe to invalidation for one spot account.
+   * The message is not an account snapshot.
+   */
+  subscribeToNaxaSpotAccount(scope: { chainId: string; owner: string; number: string }): void {
+    this.subscribe('naxa_spot_account', { id: naxaScopeId(scope) });
+  }
+
+  unsubscribeFromNaxaSpotAccount(scope: { chainId: string; owner: string; number: string }): void {
+    this.unsubscribe('naxa_spot_account', { id: naxaScopeId(scope) });
+  }
+
+  /**
+   * @description Subscribe to invalidation for one owner's BTC projection.
+   */
+  subscribeToNaxaBtcAccount(scope: { chainId: string; owner: string }): void {
+    this.subscribe('naxa_btc_account', { id: naxaScopeId(scope) });
+  }
+
+  unsubscribeFromNaxaBtcAccount(scope: { chainId: string; owner: string }): void {
+    this.unsubscribe('naxa_btc_account', { id: naxaScopeId(scope) });
+  }
+
+  /**
+   * @description Subscribe to invalidation for projection sync on one chain.
+   */
+  subscribeToNaxaProjectionSync(scope: { chainId: string }): void {
+    this.subscribe('naxa_projection_sync', { id: naxaScopeId(scope) });
+  }
+
+  unsubscribeFromNaxaProjectionSync(scope: { chainId: string }): void {
+    this.unsubscribe('naxa_projection_sync', { id: naxaScopeId(scope) });
+  }
+
+  /**
+   * @description Subscribe to one spot order book.
+   * Later channel messages replace the whole book.
+   */
+  subscribeToNaxaSpotOrderbook(scope: NaxaSpotMarketScope): void {
+    this.subscribe('naxa_spot_orderbook', { id: naxaSpotOrderbookId(scope) });
+  }
+
+  unsubscribeFromNaxaSpotOrderbook(scope: NaxaSpotMarketScope): void {
+    this.unsubscribe('naxa_spot_orderbook', { id: naxaSpotOrderbookId(scope) });
+  }
+
+  /**
+   * @description Subscribe to public spot trades for one pair.
+   * The HTTP cursor is not part of the channel id.
+   */
+  subscribeToNaxaSpotTrades(scope: NaxaSpotMarketScope): void {
+    this.subscribe('naxa_spot_trades', { id: naxaSpotTradesId(scope) });
+  }
+
+  unsubscribeFromNaxaSpotTrades(scope: NaxaSpotMarketScope): void {
+    this.unsubscribe('naxa_spot_trades', { id: naxaSpotTradesId(scope) });
+  }
+
+  /**
+   * @description Subscribe to traded candles for one pair and resolution.
+   * Gap bars are only present on the HTTP read.
+   */
+  subscribeToNaxaSpotCandles(scope: NaxaSpotCandleScope): void {
+    this.subscribe('naxa_spot_candles', { id: naxaSpotCandlesId(scope) });
+  }
+
+  unsubscribeFromNaxaSpotCandles(scope: NaxaSpotCandleScope): void {
+    this.unsubscribe('naxa_spot_candles', { id: naxaSpotCandlesId(scope) });
   }
 }

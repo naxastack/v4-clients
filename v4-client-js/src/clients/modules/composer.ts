@@ -12,6 +12,11 @@ import {
   MsgRemoveAuthenticator,
 } from '@dydxprotocol/v4-proto/src/codegen/dydxprotocol/accountplus/tx';
 import { MsgRegisterAffiliate } from '@dydxprotocol/v4-proto/src/codegen/dydxprotocol/affiliates/tx';
+import {
+  MsgCancelWithdrawal,
+  MsgRequestDepositAddress,
+  MsgRequestWithdrawal,
+} from '@dydxprotocol/v4-proto/src/codegen/dydxprotocol/btcbridge/btcbridge';
 import { ClobPair_Status } from '@dydxprotocol/v4-proto/src/codegen/dydxprotocol/clob/clob_pair';
 import {
   LeverageEntry,
@@ -62,8 +67,16 @@ import {
   TYPE_URL_MSG_REMOVE_AUTHENTICATOR,
   AuthenticatorType,
   TYPE_URL_MSG_UPDATE_LEVERAGE,
+  TYPE_URL_MSG_REQUEST_DEPOSIT_ADDRESS,
+  TYPE_URL_MSG_REQUEST_WITHDRAWAL,
+  TYPE_URL_MSG_CANCEL_WITHDRAWAL,
 } from '../constants';
-import { DenomConfig, ITwapParameters, IBuilderCodeParameters } from '../types';
+import {
+  DenomConfig,
+  ITwapParameters,
+  IBuilderCodeParameters,
+  OrderFlags,
+} from '../types';
 import {
   OrderId,
   Order,
@@ -82,6 +95,113 @@ import {
 
 protobuf.util.Long = Long;
 protobuf.configure();
+
+const UINT64_MAX = BigInt('18446744073709551615');
+const MAX_GROSS_SAT = BigInt('2100000000000000');
+
+export interface IPlaceSpotOrder {
+  clientId: number;
+  clobPairId: number;
+  side: Order_Side;
+  quantums: string;
+  subticks: string;
+  timeInForce: Order_TimeInForce;
+  orderFlags: number;
+  goodTilBlock?: number;
+  goodTilBlockTime?: number;
+  maxTradingFeePpm: number;
+  orderEpoch: string;
+}
+
+export interface ICancelSpotOrder {
+  clientId: number;
+  clobPairId: number;
+  orderFlags: number;
+  goodTilBlock?: number;
+  goodTilBlockTime?: number;
+}
+
+export interface IRequestBtcDepositAddress {
+  network: string;
+  ruleVersion: number;
+}
+
+export interface IRequestBtcWithdrawal {
+  clientIdHex: string;
+  destination: string;
+  grossSat: string;
+  minReceiveSat: string;
+  maxFeeSat: string;
+}
+
+export interface ICancelBtcWithdrawal {
+  requestIdHex: string;
+}
+
+function requireUint32(value: number, field: string): void {
+  if (!Number.isInteger(value) || value < 0 || value > 4294967295) {
+    throw new Error(`${field} must be a uint32`);
+  }
+}
+
+function parseUint64(value: string, field: string): Long {
+  if (!/^(0|[1-9][0-9]*)$/.test(value)) {
+    throw new Error(`${field} must be a decimal string`);
+  }
+  if (BigInt(value) > UINT64_MAX) {
+    throw new Error(`${field} exceeds uint64`);
+  }
+  return Long.fromString(value, true);
+}
+
+function requirePositiveUint64(value: string, field: string): Long {
+  const parsed = parseUint64(value, field);
+  if (parsed.isZero()) {
+    throw new Error(`${field} must be greater than zero`);
+  }
+  return parsed;
+}
+
+function decodeFixedHex(value: string, bytes: number, field: string): Uint8Array {
+  if (!new RegExp(`^[0-9a-fA-F]{${bytes * 2}}$`).test(value)) {
+    throw new Error(`${field} must be ${bytes * 2} hex characters`);
+  }
+  const out = new Uint8Array(bytes);
+  for (let i = 0; i < bytes; i += 1) {
+    out[i] = Number.parseInt(value.slice(i * 2, i * 2 + 2), 16);
+  }
+  return out;
+}
+
+function assertSpotFlags(orderFlags: number): void {
+  if (orderFlags !== OrderFlags.SHORT_TERM && orderFlags !== OrderFlags.LONG_TERM) {
+    throw new Error('spot order flags must be short-term or long-term');
+  }
+}
+
+function assertSpotGoodTil(
+  orderFlags: number,
+  goodTilBlock: number,
+  goodTilBlockTime: number,
+): void {
+  requireUint32(goodTilBlock, 'goodTilBlock');
+  requireUint32(goodTilBlockTime, 'goodTilBlockTime');
+  if (orderFlags === OrderFlags.SHORT_TERM) {
+    if (goodTilBlock === 0) {
+      throw new Error('goodTilBlock must be set for a short-term spot order');
+    }
+    if (goodTilBlockTime !== 0) {
+      throw new Error('goodTilBlockTime must be unset for a short-term spot order');
+    }
+    return;
+  }
+  if (goodTilBlockTime === 0) {
+    throw new Error('goodTilBlockTime must be set for a long-term spot order');
+  }
+  if (goodTilBlock !== 0) {
+    throw new Error('goodTilBlock must be unset for a long-term spot order');
+  }
+}
 
 export class Composer {
   // ------------ x/clob ------------
@@ -134,6 +254,8 @@ export class Composer {
       twapParameters,
       builderCodeParameters,
       orderRouterAddress,
+      maxTradingFeePpm: 0,
+      orderEpoch: Long.UZERO,
     };
     const msg: MsgPlaceOrder = {
       order,
@@ -177,6 +299,194 @@ export class Composer {
       typeUrl: TYPE_URL_MSG_CANCEL_ORDER,
       value: msg,
     };
+  }
+
+  public composeMsgPlaceSpotOrder(
+    address: string,
+    subaccountNumber: number,
+    order: IPlaceSpotOrder,
+  ): EncodeObject {
+    requireUint32(subaccountNumber, 'subaccountNumber');
+    requireUint32(order.clientId, 'clientId');
+    requireUint32(order.clobPairId, 'clobPairId');
+    assertSpotFlags(order.orderFlags);
+    const goodTilBlock = order.goodTilBlock ?? 0;
+    const goodTilBlockTime = order.goodTilBlockTime ?? 0;
+    assertSpotGoodTil(order.orderFlags, goodTilBlock, goodTilBlockTime);
+    if (order.side !== Order_Side.SIDE_BUY && order.side !== Order_Side.SIDE_SELL) {
+      throw new Error('spot order side must be buy or sell');
+    }
+    const shortTermTimeInForce = order.orderFlags === OrderFlags.SHORT_TERM
+      && (
+        order.timeInForce === Order_TimeInForce.TIME_IN_FORCE_UNSPECIFIED
+        || order.timeInForce === Order_TimeInForce.TIME_IN_FORCE_IOC
+        || order.timeInForce === Order_TimeInForce.TIME_IN_FORCE_POST_ONLY
+      );
+    if (order.orderFlags === OrderFlags.LONG_TERM
+      && order.timeInForce !== Order_TimeInForce.TIME_IN_FORCE_UNSPECIFIED) {
+      throw new Error('spot long-term orders require unspecified time in force');
+    }
+    if (order.orderFlags === OrderFlags.SHORT_TERM && !shortTermTimeInForce) {
+      throw new Error('spot short-term time in force is not supported');
+    }
+    if (!Number.isInteger(order.maxTradingFeePpm)
+      || order.maxTradingFeePpm < 1
+      || order.maxTradingFeePpm > 1_000_000) {
+      throw new Error('maxTradingFeePpm must be in 1..1000000');
+    }
+    const quantums = requirePositiveUint64(order.quantums, 'quantums');
+    const subticks = requirePositiveUint64(order.subticks, 'subticks');
+    const orderEpoch = order.orderFlags === OrderFlags.LONG_TERM
+      ? this.requireZeroSpotEpoch(order.orderEpoch)
+      : parseUint64(order.orderEpoch, 'orderEpoch');
+
+    const orderId: OrderId = {
+      subaccountId: {
+        owner: address,
+        number: subaccountNumber,
+      },
+      clientId: order.clientId,
+      orderFlags: order.orderFlags,
+      clobPairId: order.clobPairId,
+    };
+    const msg: MsgPlaceOrder = {
+      order: {
+        orderId,
+        side: order.side,
+        quantums,
+        subticks,
+        goodTilBlock: order.orderFlags === OrderFlags.SHORT_TERM ? goodTilBlock : undefined,
+        goodTilBlockTime: order.orderFlags === OrderFlags.LONG_TERM ? goodTilBlockTime : undefined,
+        timeInForce: order.timeInForce,
+        reduceOnly: false,
+        clientMetadata: 0,
+        conditionType: Order_ConditionType.CONDITION_TYPE_UNSPECIFIED,
+        conditionalOrderTriggerSubticks: Long.UZERO,
+        orderRouterAddress: '',
+        maxTradingFeePpm: order.maxTradingFeePpm,
+        orderEpoch,
+      },
+    };
+    return {
+      typeUrl: TYPE_URL_MSG_PLACE_ORDER,
+      value: msg,
+    };
+  }
+
+  public composeMsgCancelSpotOrder(
+    address: string,
+    subaccountNumber: number,
+    order: ICancelSpotOrder,
+  ): EncodeObject {
+    requireUint32(subaccountNumber, 'subaccountNumber');
+    requireUint32(order.clientId, 'clientId');
+    requireUint32(order.clobPairId, 'clobPairId');
+    assertSpotFlags(order.orderFlags);
+    const goodTilBlock = order.goodTilBlock ?? 0;
+    const goodTilBlockTime = order.goodTilBlockTime ?? 0;
+    assertSpotGoodTil(order.orderFlags, goodTilBlock, goodTilBlockTime);
+
+    const msg: MsgCancelOrder = {
+      orderId: {
+        subaccountId: {
+          owner: address,
+          number: subaccountNumber,
+        },
+        clientId: order.clientId,
+        orderFlags: order.orderFlags,
+        clobPairId: order.clobPairId,
+      },
+      goodTilBlock: order.orderFlags === OrderFlags.SHORT_TERM ? goodTilBlock : undefined,
+      goodTilBlockTime: order.orderFlags === OrderFlags.LONG_TERM ? goodTilBlockTime : undefined,
+    };
+    return {
+      typeUrl: TYPE_URL_MSG_CANCEL_ORDER,
+      value: msg,
+    };
+  }
+
+  public composeMsgRequestDepositAddress(
+    address: string,
+    request: IRequestBtcDepositAddress,
+  ): EncodeObject {
+    if (request.network !== 'regtest') {
+      throw new Error('deposit network must be regtest');
+    }
+    if (request.ruleVersion !== 1) {
+      throw new Error('deposit ruleVersion must be 1');
+    }
+    const msg: MsgRequestDepositAddress = {
+      sender: address,
+      network: request.network,
+      ruleVersion: request.ruleVersion,
+    };
+    return {
+      typeUrl: TYPE_URL_MSG_REQUEST_DEPOSIT_ADDRESS,
+      value: msg,
+    };
+  }
+
+  public composeMsgRequestWithdrawal(
+    address: string,
+    request: IRequestBtcWithdrawal,
+  ): EncodeObject {
+    const clientId = decodeFixedHex(request.clientIdHex, 16, 'clientId');
+    if (
+      request.destination.length < 1
+      || request.destination.length > 128
+      || !/^bcrt1p[0-9a-z]+$/.test(request.destination)
+    ) {
+      throw new Error('destination must be a regtest taproot address');
+    }
+    const grossSat = requirePositiveUint64(request.grossSat, 'grossSat');
+    requirePositiveUint64(request.minReceiveSat, 'minReceiveSat');
+    requirePositiveUint64(request.maxFeeSat, 'maxFeeSat');
+    if (BigInt(request.grossSat) > MAX_GROSS_SAT) {
+      throw new Error('grossSat exceeds the bitcoin supply');
+    }
+    if (BigInt(request.minReceiveSat) >= BigInt(request.grossSat)) {
+      throw new Error('minReceiveSat must be less than grossSat');
+    }
+    if (BigInt(request.maxFeeSat) >= BigInt(request.grossSat)) {
+      throw new Error('maxFeeSat must be less than grossSat');
+    }
+    const msg: MsgRequestWithdrawal = {
+      owner: address,
+      clientId,
+      destination: request.destination,
+      grossSat,
+      minReceiveSat: Long.fromString(request.minReceiveSat, true),
+      maxFeeSat: Long.fromString(request.maxFeeSat, true),
+    };
+    return {
+      typeUrl: TYPE_URL_MSG_REQUEST_WITHDRAWAL,
+      value: msg,
+    };
+  }
+
+  public composeMsgCancelWithdrawal(
+    address: string,
+    request: ICancelBtcWithdrawal,
+  ): EncodeObject {
+    const requestId = decodeFixedHex(request.requestIdHex, 32, 'requestId');
+    if (requestId.every((byte) => byte === 0)) {
+      throw new Error('requestId must not be zero');
+    }
+    const msg: MsgCancelWithdrawal = {
+      owner: address,
+      requestId,
+    };
+    return {
+      typeUrl: TYPE_URL_MSG_CANCEL_WITHDRAWAL,
+      value: msg,
+    };
+  }
+
+  private requireZeroSpotEpoch(value: string): Long {
+    if (value !== '0') {
+      throw new Error('spot long-term order epoch must be zero');
+    }
+    return Long.UZERO;
   }
 
   public composeMsgBatchCancelShortTermOrders(

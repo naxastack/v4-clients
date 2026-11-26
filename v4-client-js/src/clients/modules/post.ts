@@ -24,7 +24,14 @@ import {
   ITwapParameters,
   IBuilderCodeParameters,
 } from '../types';
-import { Composer } from './composer';
+import {
+  Composer,
+  ICancelBtcWithdrawal,
+  ICancelSpotOrder,
+  IPlaceSpotOrder,
+  IRequestBtcDepositAddress,
+  IRequestBtcWithdrawal,
+} from './composer';
 import { Get } from './get';
 import {
   Order_Side,
@@ -1028,6 +1035,118 @@ export class Post {
       undefined,
       undefined,
     );
+  }
+
+  async placeSpotOrder(
+    subaccount: SubaccountInfo,
+    order: IPlaceSpotOrder,
+  ): Promise<BroadcastTxAsyncResponse | BroadcastTxSyncResponse | IndexedTx> {
+    const msg = this.placeSpotOrderMsg(subaccount.address, subaccount.subaccountNumber, order);
+    const account: Promise<Account> = this.account(subaccount.address, order.orderFlags as OrderFlags);
+    return this.send(
+      subaccount,
+      () => Promise.resolve([msg]),
+      true,
+      undefined,
+      undefined,
+      undefined,
+      () => account,
+    );
+  }
+
+  placeSpotOrderMsg(
+    address: string,
+    subaccountNumber: number,
+    order: IPlaceSpotOrder,
+  ): EncodeObject {
+    return this.composer.composeMsgPlaceSpotOrder(address, subaccountNumber, order);
+  }
+
+  async cancelSpotOrder(
+    subaccount: SubaccountInfo,
+    order: ICancelSpotOrder,
+  ): Promise<BroadcastTxAsyncResponse | BroadcastTxSyncResponse | IndexedTx> {
+    const msg = this.cancelSpotOrderMsg(subaccount.address, subaccount.subaccountNumber, order);
+    const account: Promise<Account> = this.account(subaccount.address, order.orderFlags as OrderFlags);
+    return this.send(
+      subaccount,
+      () => Promise.resolve([msg]),
+      true,
+      undefined,
+      undefined,
+      undefined,
+      () => account,
+    );
+  }
+
+  cancelSpotOrderMsg(
+    address: string,
+    subaccountNumber: number,
+    order: ICancelSpotOrder,
+  ): EncodeObject {
+    return this.composer.composeMsgCancelSpotOrder(address, subaccountNumber, order);
+  }
+
+  async requestBtcDepositAddress(
+    subaccount: SubaccountInfo,
+    request: IRequestBtcDepositAddress,
+  ): Promise<BroadcastTxAsyncResponse | BroadcastTxSyncResponse | IndexedTx> {
+    const msg = this.requestBtcDepositAddressMsg(subaccount.address, request);
+    // The handler requires the deliver-time block hash. Gas simulation runs against
+    // check state, which has no hash, and fails the request before broadcast.
+    return this.send(
+      subaccount,
+      () => Promise.resolve([msg]),
+      true,
+      undefined,
+      undefined,
+      Method.BroadcastTxCommit,
+    );
+  }
+
+  requestBtcDepositAddressMsg(
+    address: string,
+    request: IRequestBtcDepositAddress,
+  ): EncodeObject {
+    return this.composer.composeMsgRequestDepositAddress(address, request);
+  }
+
+  async requestBtcWithdrawal(
+    subaccount: SubaccountInfo,
+    request: IRequestBtcWithdrawal,
+  ): Promise<BroadcastTxAsyncResponse | BroadcastTxSyncResponse | IndexedTx> {
+    const msg = this.requestBtcWithdrawalMsg(subaccount.address, request);
+    return this.send(
+      subaccount,
+      () => Promise.resolve([msg]),
+      false,
+      undefined,
+      undefined,
+      Method.BroadcastTxCommit,
+    );
+  }
+
+  requestBtcWithdrawalMsg(address: string, request: IRequestBtcWithdrawal): EncodeObject {
+    return this.composer.composeMsgRequestWithdrawal(address, request);
+  }
+
+  async cancelBtcWithdrawal(
+    subaccount: SubaccountInfo,
+    request: ICancelBtcWithdrawal,
+  ): Promise<BroadcastTxAsyncResponse | BroadcastTxSyncResponse | IndexedTx> {
+    const msg = this.cancelBtcWithdrawalMsg(subaccount.address, request);
+    return this.send(
+      subaccount,
+      () => Promise.resolve([msg]),
+      false,
+      undefined,
+      undefined,
+      Method.BroadcastTxCommit,
+    );
+  }
+
+  cancelBtcWithdrawalMsg(address: string, request: ICancelBtcWithdrawal): EncodeObject {
+    return this.composer.composeMsgCancelWithdrawal(address, request);
   }
 
   async removeAuthenticator(

@@ -1,6 +1,18 @@
 {
   "extends": "./node_modules/@dydxprotocol/node-service-base-dev/tsconfig.json",
-  "exclude": ["src/codegen/**/*.ts", "__native__/*.js", "__native__/__ios__/*.js"],
+  "exclude": [
+    "src/codegen/**/*.ts",
+    "__native__/*.js",
+    "__native__/__ios__/*.js",
+    "vendor/v4-proto/src/codegen/index.ts",
+    "vendor/v4-proto/**/bundle.ts",
+    "vendor/v4-proto/**/rpc.query.ts",
+    "vendor/v4-proto/**/autocli/**",
+    "node_modules/@dydxprotocol/v4-proto/src/codegen/index.ts",
+    "node_modules/@dydxprotocol/v4-proto/**/bundle.ts",
+    "node_modules/@dydxprotocol/v4-proto/**/rpc.query.ts",
+    "node_modules/@dydxprotocol/v4-proto/**/autocli/**"
+  ],
   "include": [
     "__tests__",
     "examples",
