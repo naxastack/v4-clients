@@ -301,6 +301,63 @@ describe('spot and BTC user transactions', () => {
     ]);
   });
 
+  it('pays the registered average chain-token fee for a deposit address and leaves spot fees empty', async () => {
+    const post = new Post(
+      {} as Get,
+      'localdydxprotocol',
+      {
+        USDC_DENOM: 'uusdc',
+        USDC_DECIMALS: 6,
+        CHAINTOKEN_DENOM: 'adv4tnt',
+        CHAINTOKEN_DECIMALS: 18,
+      } as DenomConfig,
+    );
+    const fees: Array<{ gas: string; amount: Array<{ denom: string; amount: string }> }> = [];
+    const keptFee: boolean[] = [];
+    const keplr = {
+      defaultOptions: { sign: { preferNoSetFee: false, disableBalanceCheck: false } },
+    };
+    (globalThis as { keplr?: typeof keplr }).keplr = keplr;
+    const wallet = {
+      address: ADDRESS,
+      subaccountNumber: 0,
+      signingWallet: {
+        signTransaction: async (
+          _messages: EncodeObject[],
+          _options: unknown,
+          fee: { gas: string; amount: Array<{ denom: string; amount: string }> },
+        ) => {
+          keptFee.push(
+            keplr.defaultOptions.sign.preferNoSetFee &&
+              keplr.defaultOptions.sign.disableBalanceCheck,
+          );
+          fees.push(fee);
+          return new Uint8Array();
+        },
+      },
+    } as unknown as SubaccountInfo;
+    jest.spyOn(post, 'account').mockResolvedValue({
+      address: ADDRESS,
+      pubkey: null,
+      accountNumber: 1,
+      sequence: 0,
+    });
+    jest.spyOn(post, 'sendSignedTransaction').mockResolvedValue({} as never);
+
+    await post.requestBtcDepositAddress(wallet, { network: 'regtest', ruleVersion: 1 });
+    await post.placeSpotOrder(wallet, spotOrder());
+
+    expect(keptFee).toEqual([true, false]);
+    expect(keplr.defaultOptions).toEqual({
+      sign: { preferNoSetFee: false, disableBalanceCheck: false },
+    });
+    expect(fees).toEqual([
+      { gas: '1000000', amount: [{ denom: 'adv4tnt', amount: '30000000000000000' }] },
+      { gas: '1000000', amount: [] },
+    ]);
+    delete (globalThis as { keplr?: typeof keplr }).keplr;
+  });
+
   it('does not send a spot or BTC message rejected locally', async () => {
     const post = new Post({} as Get, 'localdydxprotocol', {
       USDC_DENOM: 'uusdc',

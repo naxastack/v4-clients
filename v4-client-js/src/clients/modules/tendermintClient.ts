@@ -1,3 +1,4 @@
+import { sha256 } from '@cosmjs/crypto';
 import { toHex } from '@cosmjs/encoding';
 import { Uint53 } from '@cosmjs/math';
 import { Block, TimeoutError, IndexedTx } from '@cosmjs/stargate';
@@ -82,7 +83,16 @@ export class TendermintClient {
    * @returns The response from the node once the transaction is processed by `CheckTx`.
    */
   async broadcastTransactionSync(tx: Uint8Array): Promise<BroadcastTxSyncResponse> {
-    const result: BroadcastTxSyncResponse = await this.baseClient.broadcastTxSync({ tx });
+    const txhash = toHex(sha256(tx)).toUpperCase();
+    let result: BroadcastTxSyncResponse;
+    try {
+      result = await this.baseClient.broadcastTxSync({ tx });
+    } catch (cause) {
+      throw Object.assign(new Error('Broadcast result unknown; query the original transaction'), {
+        cause,
+        txhash,
+      });
+    }
     if (result.code !== 0) {
       throw new BroadcastErrorObject(`Broadcasting transaction failed: ${result.log}`, result);
     }

@@ -35,6 +35,24 @@ describe('business account query contract', () => {
       code: 'HEIGHT_UNAVAILABLE',
     });
   });
+  it.each([0, 1, 2])('requires an explicit default PERP account (type %s)', async (accountType) => {
+    const value = Sub.QuerySubaccountResponse.encode(
+      Sub.QuerySubaccountResponse.fromPartial({
+        subaccount: { accountType, id: { owner, number: 0 } },
+      }),
+    ).finish();
+    const client = new BusinessClient(
+      { queryAbci: jest.fn(() => Promise.resolve({ value, height: 20 })) } as never,
+      () => Promise.resolve('chain'),
+      'chain',
+    );
+    const result = client.getDefaultPerpetualAccount(owner);
+    if (accountType === 1) {
+      await expect(result).resolves.toMatchObject({ data: { id: { owner, number: '0' } } });
+    } else {
+      await expect(result).rejects.toMatchObject({ code: 'ACCOUNT_TYPE_MISMATCH' });
+    }
+  });
   it('honors cancellation before issuing a query', async () => {
     const query = jest.fn();
     const client = new BusinessClient(

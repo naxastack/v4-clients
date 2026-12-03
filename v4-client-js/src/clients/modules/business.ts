@@ -283,6 +283,26 @@ export class BusinessClient {
     });
   }
 
+  async getDefaultPerpetualAccount(
+    owner: string,
+    at?: QueryAt,
+  ): Promise<NodeResult<Normalized<Sub.QuerySubaccountResponse>['subaccount']>> {
+    address(owner);
+    const result = await this.raw(
+      'dydxprotocol.subaccounts',
+      'Subaccount',
+      Sub.QueryGetSubaccountRequest,
+      Sub.QuerySubaccountResponse,
+      { owner, number: 0 },
+      at,
+    );
+    const account = result.data.subaccount;
+    if (account?.id?.owner !== owner || account.id.number !== '0' || account.accountType !== '1') {
+      throw new BusinessError('ACCOUNT_TYPE_MISMATCH');
+    }
+    return { ...result, data: account };
+  }
+
   async getAssetConfig(
     assetId: string,
     at?: QueryAt,

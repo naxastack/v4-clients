@@ -136,7 +136,7 @@ export interface QuerySpotOrderEpochRequestSDKType {
 }
 /**
  * QuerySpotOrderEpochResponse contains the current short-term order epoch.
- * A missing record returns zero. Funding accounts do not store an epoch.
+ * A missing record returns zero. Only SPOT accounts store an epoch.
  */
 
 export interface QuerySpotOrderEpochResponse {
@@ -144,7 +144,7 @@ export interface QuerySpotOrderEpochResponse {
 }
 /**
  * QuerySpotOrderEpochResponse contains the current short-term order epoch.
- * A missing record returns zero. Funding accounts do not store an epoch.
+ * A missing record returns zero. Only SPOT accounts store an epoch.
  */
 
 export interface QuerySpotOrderEpochResponseSDKType {
@@ -173,7 +173,6 @@ export interface BusinessAccountLookupSDKType {
   id?: SubaccountIdSDKType;
 }
 /** QueryBusinessAccountsResponse reports identities and the actual query context. */
-// field 3 reserved: former "funding"
 
 export interface QueryBusinessAccountsResponse {
   chainId: string;
@@ -181,7 +180,6 @@ export interface QueryBusinessAccountsResponse {
   spot?: BusinessAccountLookup;
 }
 /** QueryBusinessAccountsResponse reports identities and the actual query context. */
-// field 3 reserved: former "funding"
 
 export interface QueryBusinessAccountsResponseSDKType {
   chain_id: string;
@@ -817,7 +815,6 @@ export const QueryBusinessAccountsResponse = {
       writer.uint32(16).uint64(message.height);
     }
 
-    // field 3 reserved: former "funding"
     if (message.spot !== undefined) {
       BusinessAccountLookup.encode(message.spot, writer.uint32(34).fork()).ldelim();
     }
@@ -847,7 +844,6 @@ export const QueryBusinessAccountsResponse = {
           break;
 
         default:
-          // skips reserved field 3 (former "funding") and unknown fields
           reader.skipType(tag & 7);
           break;
       }

@@ -10,7 +10,12 @@ import {
 import Long from 'long';
 import protobuf from 'protobufjs';
 
-import { AuthenticatorType, GAS_MULTIPLIER, SelectedGasDenom } from '../constants';
+import {
+  AuthenticatorType,
+  GAS_MULTIPLIER,
+  SelectedGasDenom,
+  TYPE_URL_MSG_REQUEST_DEPOSIT_ADDRESS,
+} from '../constants';
 import { UnexpectedClientError } from '../lib/errors';
 import { generateRegistry } from '../lib/registry';
 import { SubaccountInfo } from '../subaccount';
@@ -262,13 +267,25 @@ export class Post {
     const sequence = this.useTimestampNonce
       ? Date.now() + this.timestampNonceOffsetMs
       : account.sequence;
-    // Simulate transaction if no fee is specified.
-    const fee: StdFee = zeroFee
-      ? {
-          amount: [],
-          gas: '1000000',
-        }
-      : await this.simulateTransaction(
+    // An empty fee makes Keplr disable confirmation. This message cannot be simulated, and
+    // Keplr prices its fixed gas at the registered average step rather than the chain minimum.
+    const depositAddressFee =
+      zeroFee &&
+      messages.length === 1 &&
+      messages[0].typeUrl === TYPE_URL_MSG_REQUEST_DEPOSIT_ADDRESS
+        ? calculateFee(
+            1_000_000,
+            GasPrice.fromString(`30000000000${this.defaultDydxGasPrice.denom}`),
+          )
+        : undefined;
+    const fee: StdFee = depositAddressFee
+      ? depositAddressFee
+      : zeroFee
+        ? {
+            amount: [],
+            gas: '1000000',
+          }
+        : await this.simulateTransaction(
           subaccount.signingWallet.pubKey!,
           sequence,
           messages,
@@ -1094,14 +1111,33 @@ export class Post {
     const msg = this.requestBtcDepositAddressMsg(subaccount.address, request);
     // The handler requires the deliver-time block hash. Gas simulation runs against
     // check state, which has no hash, and fails the request before broadcast.
-    return this.send(
-      subaccount,
-      () => Promise.resolve([msg]),
-      true,
-      undefined,
-      undefined,
-      Method.BroadcastTxCommit,
-    );
+    // The sign document carries 0.03 chain tokens for the fixed gas. Keplr must keep that
+    // fee. The chain balance is already funded; Keplr's own balance check still reports
+    // insufficient and disables confirmation, so that check is skipped for this request only.
+    const keplr = (globalThis as { keplr?: { defaultOptions?: unknown } }).keplr;
+    const previousOptions = keplr?.defaultOptions;
+    if (keplr) {
+      const current =
+        previousOptions !== null && typeof previousOptions === 'object'
+          ? (previousOptions as { sign?: Record<string, unknown> })
+          : {};
+      keplr.defaultOptions = {
+        ...current,
+        sign: { ...current.sign, preferNoSetFee: true, disableBalanceCheck: true },
+      };
+    }
+    try {
+      return await this.send(
+        subaccount,
+        () => Promise.resolve([msg]),
+        true,
+        undefined,
+        undefined,
+        Method.BroadcastTxCommit,
+      );
+    } finally {
+      if (keplr) keplr.defaultOptions = previousOptions;
+    }
   }
 
   requestBtcDepositAddressMsg(
